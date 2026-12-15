@@ -40,6 +40,7 @@ import '../../shared/widgets/mobile_tab_footer_backdrop.dart';
 import '../activity/activity_page.dart';
 import '../activity/inbox_unread_provider.dart';
 import '../channels/channels_page.dart';
+import 'package:buzz/shared/channels/open_channel_routes.dart';
 import '../search/search_page.dart';
 import 'catch_up_feed.dart';
 import 'catch_up_page.dart';
@@ -105,18 +106,11 @@ class HomePage extends HookConsumerWidget {
     final communityId = ref.watch(
       activeCommunityProvider.select((value) => value.value?.id),
     );
-    final conversations = useMemoized(ConversationPaneController.new, [
-      communityId,
-    ]);
-    useEffect(() => conversations.dispose, [conversations]);
-    useListenable(conversations);
-    // Activity's own conversation, beside its list or over it. Like
-    // Messages', it stays open while another tab is shown.
-    final activityConversations = useMemoized(ConversationPaneController.new, [
-      communityId,
-    ]);
-    useEffect(() => activityConversations.dispose, [activityConversations]);
-    useListenable(activityConversations);
+    final retiring = _useCommunityHandoff(ref);
+    final paneKeys = [communityId, retiring.value];
+    final conversations = _useConversationPane(paneKeys);
+    // Activity keeps its own conversation while another tab is shown.
+    final activityConversations = _useConversationPane(paneKeys);
     final strip = FoldGeometry.of(context).strip;
     final wide = usesConversationPanes(context, strip: strip);
     final sidebarWidth =
@@ -343,6 +337,7 @@ class HomePage extends HookConsumerWidget {
     // Every open in a pane. Messages' chat shows only on Messages when the
     // current tab hides it, so the open switches there first.
     openInLater.value = (pane, id, reopen) {
+      if (retiring.value) return false;
       final reveal =
           pane == conversations &&
           (revealMessagesOnOpen.value ||
@@ -763,12 +758,12 @@ class HomePage extends HookConsumerWidget {
               child: OverflowBox(
                 minWidth: fullWidthHome ? window.width : null,
                 maxWidth: fullWidthHome ? window.width : null,
-                child: homeFeed,
+                child: retiring.value ? null : homeFeed,
               ),
             ),
           ),
         // Activity keeps its own pane at every width, kept across resizes.
-        if (visited.contains(MobileTab.activity))
+        if (!retiring.value && visited.contains(MobileTab.activity))
           _HiddenTab(
             hidden: !activitySelected,
             // Its chat and sheets get a Messages chat's room, the list the bar's.
