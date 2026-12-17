@@ -1039,10 +1039,11 @@ class ChannelsNotifier extends AsyncNotifier<List<Channel>> {
   /// filters the read by the caller's access, so call this only on a
   /// connected session. Like directory discovery, a private channel or DM
   /// opens only from the member list. Returns null when no channel qualifies.
-  Future<Channel?> fetchOpenChannel(String channelId) async {
-    final metas = await ref
-        .read(relaySessionProvider.notifier)
-        .fetchHistory(NostrFilters.channelMetadata([channelId]));
+  Future<Channel?> fetchOpenChannel(
+    String channelId, {
+    bool strong = false,
+  }) async {
+    final metas = await _readChannelMetadata(channelId, strong: strong);
     final latest = _latestChannelEvents(
       metas,
       kind: 39000,
