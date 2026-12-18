@@ -74,12 +74,21 @@ final hostedRelayAuthProvider = Provider<HostedRelayAuth>((ref) {
 });
 
 /// Each transport owns its client lifetime; configuration and auth are shared.
+/// [canSend] is asked once a request's sign-in headers are ready: false
+/// drops it with [HostedRequestExpired] rather than sending it late.
 final hostedHttpClientFactoryProvider =
-    Provider<http.Client Function({HttpTraffic traffic})>((ref) {
+    Provider<
+      http.Client Function({HttpTraffic traffic, bool Function()? canSend})
+    >((ref) {
       final auth = ref.watch(hostedRelayAuthProvider);
       final config = ref.watch(relayConfigProvider);
-      return ({HttpTraffic traffic = HttpTraffic.api}) =>
-          HostedRelayHttpClient(auth, config, inner: newAppHttpClient(traffic));
+      return ({HttpTraffic traffic = HttpTraffic.api, canSend}) =>
+          HostedRelayHttpClient(
+            auth,
+            config,
+            inner: newAppHttpClient(traffic),
+            canSend: canSend,
+          );
     });
 
 /// The build's one Builderlab session, with a short-lived assertion for the
@@ -703,6 +712,12 @@ class HostedRelayAuth extends ChangeNotifier {
   }
 }
 
+/// A request dropped before it was sent because its caller no longer
+/// wanted it once the sign-in headers were ready.
+class HostedRequestExpired extends StateError {
+  HostedRequestExpired() : super('Relay request expired');
+}
+
 /// Captures the signing context with the request. Never follows redirects with
 /// credentials or replays a failed write automatically.
 class HostedRelayHttpClient extends http.BaseClient {
@@ -725,9 +740,7 @@ class HostedRelayHttpClient extends http.BaseClient {
       request.followRedirects = false;
       request.headers.addAll(await auth.headers(config));
     }
-    if (canSend != null && !canSend!()) {
-      throw StateError('Relay request expired');
-    }
+    if (canSend != null && !canSend!()) throw HostedRequestExpired();
     final response = await _inner.send(request);
     if (scoped && (response.statusCode == 401 || response.statusCode == 403)) {
       auth.rejected(config, request.headers['Nostr-Federated-Identity']);
