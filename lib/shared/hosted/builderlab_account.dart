@@ -208,6 +208,17 @@ class BuilderlabAccountClient {
   ValueListenable<int> get sessionChanges => _sessionGeneration;
   final _sessionGeneration = ValueNotifier<int>(0);
 
+  /// A cold restore reveals the saved login that pending relay calls belong
+  /// to. Only replacing that login or clearing it invalidates those calls.
+  int get relayLogin => _relayLogin;
+  int _relayLogin = 0;
+
+  // A socket may reconnect after the first sign-in or a same-member refresh.
+  // A sign-out breaks continuity even if that member signs back in.
+  int _reconnectFrom = 0;
+  bool canReconnectSince(int login) =>
+      login >= _reconnectFrom && login < _relayLogin && _account != null;
+
   /// Runs operations one at a time in call order, so a callback exchange that
   /// arrives during startup restore waits instead of failing.
   Future<T> _serial<T>(Future<T> Function() operation) {
@@ -380,6 +391,12 @@ class BuilderlabAccountClient {
         reauthenticated ||
         _credential != credential ||
         _account?.needsAccountSetup != verified.needsAccountSetup;
+    if (reauthenticated || (_credential != null && _credential != credential)) {
+      _relayLogin++;
+      if (_account != null && _account!.subject != verified.subject) {
+        _reconnectFrom = _relayLogin;
+      }
+    }
     _credential = credential;
     // Assigned before notifying, so subject listeners see the new account.
     _account = verified;
@@ -499,12 +516,21 @@ class BuilderlabAccountClient {
         'not an allowed Builderlab route',
       );
     }
+    // A restore or sign-in ahead of this request may replace the credential.
+    final requestedLogin =
+        path == '/v1/buzz/nostr-identities/current' ||
+            path == '/v1/buzz/identity/assertions'
+        ? relayLogin
+        : null;
     // Only the session snapshot waits in the queue. The request itself runs
     // outside it, so a slow call (an agent listing) never delays a relay's
     // sign-in assertion queued behind it.
     return _serial(() async {
       final credential = _credential;
       if (credential == null) throw AccountFailure.signedOut;
+      if (requestedLogin != null && requestedLogin != relayLogin) {
+        throw AccountFailure.denied;
+      }
       _share();
       if (expectedSubject != null && _account?.subject != expectedSubject) {
         throw AccountFailure.denied;
@@ -616,6 +642,7 @@ class BuilderlabAccountClient {
           _credential = null;
           _unshared = null;
           _account = null;
+          _reconnectFrom = ++_relayLogin;
           if (!_disposed) {
             _subject.value = null;
             _sessionGeneration.value++;
@@ -672,6 +699,7 @@ class BuilderlabAccountClient {
     _credential = null;
     _unshared = null;
     _account = null;
+    _reconnectFrom = ++_relayLogin;
     if (!_disposed) {
       _subject.value = null;
       _sessionGeneration.value++;
