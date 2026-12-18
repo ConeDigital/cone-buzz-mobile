@@ -31,6 +31,7 @@ import 'navigation_button_group.dart';
 export 'buzz_navigation_metrics.dart' show androidNavigationButtonStyle;
 export 'ios_navigation_bar.dart' show IosNavigationAction;
 
+part 'frosted_app_bar/centered_navigation_layout.dart';
 part 'frosted_title_room.dart';
 
 /// Space below the Android conversation toolbar controls.
@@ -109,6 +110,16 @@ bool hasIosPortraitHeader(BuildContext context) {
       null;
 }
 
+double _rowTop(
+  BuildContext context,
+  double height,
+  bool alignWithStatusRegion,
+) {
+  final camera = alignWithStatusRegion ? duoCoverCameraCenterY(context) : null;
+  final safeTop = MediaQuery.paddingOf(context).top;
+  return camera == null ? safeTop : max(safeTop, camera - height / 2);
+}
+
 /// Returns the total height of the [FrostedAppBar] including safe area padding.
 ///
 /// Use this to add top spacing to body content so it starts below the bar.
@@ -149,8 +160,9 @@ double frostedAppBarHeight(
             : 0) +
         bottomHeight;
   }
-  return MediaQuery.paddingOf(context).top +
-      _barContentHeight(context, titleStyle, titleContentHeight) +
+  final height = _barContentHeight(context, titleStyle, titleContentHeight);
+  return _rowTop(context, height, alignWithStatusRegion) +
+      height +
       bottomHeight;
 }
 
@@ -492,23 +504,9 @@ class FrostedAppBar extends StatelessWidget {
       var actionsTop =
           MediaQuery.paddingOf(context).top +
           (_barContentHeight(context, titleStyle, titleContentHeight) - 44) / 2;
-      final window = View.of(context);
-      if (nativeLargeTitleWithActions &&
-          strip != null &&
-          isCompactDuoWindow(context) &&
-          window.physicalSize.height > window.physicalSize.width) {
-        // duo_kit's portrait cover camera is 37pt wide, inset 29.3pt.
-        // Some OS versions report only the status strip, without its camera.
-        final camera = FoldGeometry.of(context).occlusions
-            .where(
-              (rect) =>
-                  strip.rect.overlaps(rect) &&
-                  rect.width > 0 &&
-                  (rect.width - rect.height).abs() < 1 &&
-                  rect.center.dy < 100,
-            )
-            .firstOrNull;
-        actionsTop = (camera?.center.dy ?? 47.8) - 22;
+      if (nativeLargeTitleWithActions && strip != null) {
+        final camera = duoCoverCameraCenterY(context);
+        if (camera != null) actionsTop = camera - buzzNavigationActionSize / 2;
       }
       if (splitMessages) {
         // Match the gap from the portrait controls to the large-title area.
@@ -802,18 +800,26 @@ class FrostedAppBar extends StatelessWidget {
             context,
           ).portraitHeaderFor(ProfileWorkspace.windowSizeOf(context))
         : null;
-    final topPadding = portraitHeader?.top ?? MediaQuery.paddingOf(context).top;
     final scrollUnder = FrostedScrollUnderScope.maybeOf(context);
     final isScrolledUnder =
         alwaysFrosted || (scrollUnder?.isScrolledUnder ?? false);
     final paintsFrost = frosted && isScrolledUnder;
     final canPop = Navigator.canPop(context);
     final effectiveTitleStyle = _effectiveTitleStyle(context, titleStyle);
-    final barContentHeight = _barContentHeight(
-      context,
-      titleStyle,
-      titleContentHeight,
-    );
+    final barContentHeight =
+        portraitHeader != null &&
+            title == null &&
+            collapsingTitle == null &&
+            !useNativeNavigation
+        ? portraitHeader.height
+        : _barContentHeight(context, titleStyle, titleContentHeight);
+    final topPadding =
+        portraitHeader?.top ??
+        _rowTop(
+          context,
+          barContentHeight,
+          alignWithStatusRegion && !useNativeNavigation,
+        );
     // Standing in for the native bar, [bottom] stays where the native bar
     // put it, so it doesn't jump while a route covers the page.
     final double bottomTop;
@@ -1030,165 +1036,4 @@ class FrostedAppBar extends StatelessWidget {
 
     return Positioned(top: 0, left: 0, right: 0, child: child);
   }
-}
-
-enum _NavigationSlot { leading, title, actions, collapsingTitle }
-
-class _CenteredNavigationLayout extends StatelessWidget {
-  const _CenteredNavigationLayout({
-    this.leading,
-    this.title,
-    this.actions,
-    required this.centered,
-    this.centerOffset = 0,
-    this.topAlignedActions = false,
-    this.titleIsText = false,
-    this.rowStart = 0,
-    this.rowEndInset = 0,
-    this.collapsingTitle,
-  });
-
-  final Widget? leading;
-  final Widget? title;
-  final Widget? actions;
-  final bool centered;
-  final double centerOffset;
-  final bool topAlignedActions;
-  final bool titleIsText;
-
-  /// The row's insets in the bar, for [collapsingTitle], which spans it.
-  final double rowStart;
-  final double rowEndInset;
-  final FrostedCollapsingTitle? collapsingTitle;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!centered) {
-      return Row(
-        children: [
-          ?leading,
-          if (title != null) Expanded(child: title!) else const Spacer(),
-          ?actions,
-        ],
-      );
-    }
-    return CustomMultiChildLayout(
-      delegate: _CenteredNavigationLayoutDelegate(
-        topAlignedActions,
-        centerOffset,
-        rowStart,
-        rowEndInset,
-      ),
-      children: [
-        if (leading != null)
-          LayoutId(id: _NavigationSlot.leading, child: leading!),
-        if (title != null)
-          LayoutId(
-            id: _NavigationSlot.title,
-            child: titleIsText ? title! : _TitleFit(child: title!),
-          ),
-        if (actions != null)
-          LayoutId(id: _NavigationSlot.actions, child: actions!),
-        if (collapsingTitle != null)
-          LayoutId(
-            id: _NavigationSlot.collapsingTitle,
-            child: collapsingTitle!,
-          ),
-      ],
-    );
-  }
-}
-
-class _CenteredNavigationLayoutDelegate extends MultiChildLayoutDelegate {
-  _CenteredNavigationLayoutDelegate(
-    this.topAlignedActions,
-    this.centerOffset,
-    this.rowStart,
-    this.rowEndInset,
-  );
-  final double centerOffset;
-  final bool topAlignedActions;
-  final double rowStart;
-  final double rowEndInset;
-  @override
-  void performLayout(Size size) {
-    Size leadingSize = Size.zero;
-    var controlsBottom = 0.0;
-    if (hasChild(_NavigationSlot.leading)) {
-      leadingSize = layoutChild(
-        _NavigationSlot.leading,
-        BoxConstraints.loose(size),
-      );
-      final top = topAlignedActions
-          ? Grid.xxs
-          : (size.height - leadingSize.height) / 2;
-      positionChild(_NavigationSlot.leading, Offset(0, top));
-      controlsBottom = top + leadingSize.height;
-    }
-
-    Size actionsSize = Size.zero;
-    if (hasChild(_NavigationSlot.actions)) {
-      actionsSize = layoutChild(
-        _NavigationSlot.actions,
-        BoxConstraints.loose(size),
-      );
-      final top = topAlignedActions
-          ? Grid.xxs
-          : (size.height - actionsSize.height) / 2;
-      positionChild(
-        _NavigationSlot.actions,
-        Offset(size.width - actionsSize.width, top),
-      );
-      controlsBottom = max(controlsBottom, top + actionsSize.height);
-    }
-
-    // The titles get the room with their constraints, so they lay out again
-    // whenever it changes.
-    final room = _TitleRoom(
-      rowStart: rowStart,
-      width: size.width,
-      height: size.height,
-      left: leadingSize.width == 0 ? 0.0 : leadingSize.width + Grid.xs,
-      right: actionsSize.width == 0 ? 0.0 : actionsSize.width + Grid.xs,
-      actionsWidth: actionsSize.width,
-      centerOffset: centerOffset,
-      controlsBottom: controlsBottom,
-    );
-    if (hasChild(_NavigationSlot.title)) {
-      final titleSize = layoutChild(
-        _NavigationSlot.title,
-        _TitleRoomConstraints(
-          room,
-          maxWidth: room.freeWidth,
-          maxHeight: size.height,
-        ),
-      );
-      positionChild(
-        _NavigationSlot.title,
-        Offset(
-          room.titleX(titleSize.width),
-          (size.height - titleSize.height) / 2,
-        ),
-      );
-    }
-    if (hasChild(_NavigationSlot.collapsingTitle)) {
-      // Spans the whole bar from the row's top, and draws past the row into
-      // the bar's bottom extension.
-      final barWidth = rowStart + size.width + rowEndInset;
-      layoutChild(
-        _NavigationSlot.collapsingTitle,
-        _TitleRoomConstraints(room, minWidth: barWidth, maxWidth: barWidth),
-      );
-      positionChild(_NavigationSlot.collapsingTitle, Offset(-rowStart, 0));
-    }
-  }
-
-  @override
-  bool shouldRelayout(
-    covariant _CenteredNavigationLayoutDelegate oldDelegate,
-  ) =>
-      topAlignedActions != oldDelegate.topAlignedActions ||
-      centerOffset != oldDelegate.centerOffset ||
-      rowStart != oldDelegate.rowStart ||
-      rowEndInset != oldDelegate.rowEndInset;
 }

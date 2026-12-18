@@ -121,6 +121,43 @@ final class NavigationRefreshBar: UIView {
 }
 
 
+extension UIView {
+  @discardableResult
+  func reportPortraitHeader(to channel: FlutterMethodChannel, previous: inout [CGFloat]?) -> CGRect? {
+    guard let window else { return nil }
+    let row = duoPortraitHeader(in: window)
+    let values: [CGFloat] = [window.bounds.width, window.bounds.height,
+                             row?.minX ?? 0, row?.minY ?? 0, row?.width ?? 0, row?.height ?? 0]
+    if previous != values {
+      previous = values
+      DispatchQueue.main.async { [weak channel] in
+        channel?.invokeMethod("portraitHeaderGeometry", arguments: values)
+      }
+    }
+    return row
+  }
+
+  func reportRailGeometry(to channel: FlutterMethodChannel) {
+    #if canImport(UIKit, _version: 9127.0.85)
+    guard #available(iOS 27.1, *), let window else { return }
+    guard let rail = window.buzzRailGeometry else { return }
+    let division = window.reservedRegions(kind: .division)
+      .first { $0.isActive && $0.frame.height >= window.bounds.height - 1
+        && $0.frame.minX > 0 && $0.frame.maxX < window.bounds.width }
+    let fold: Any = division.map { region -> Any in
+      [region.frame.minX, region.frame.minY, region.frame.width, region.frame.height]
+    } ?? NSNull()
+    let values: [String: Any] = ["bookDivision": fold, "centerX": rail.center,
+                               "topClearance": rail.top as Any? ?? NSNull(),
+                               "windowWidth": window.bounds.width,
+                               "windowHeight": window.bounds.height]
+    DispatchQueue.main.async {
+      channel.invokeMethod("railGeometry", arguments: values)
+    }
+    #endif
+  }
+}
+
 private final class NavigationClipView: UIView {
   var onLayout: (() -> Void)?
   override func didMoveToWindow() {
@@ -287,18 +324,7 @@ private final class IosNavigationBarView: NSObject, FlutterPlatformView {
 
   private func layout() {
     // Publish window geometry even when the first route uses a large title.
-    let windowHeader = duoPortraitHeader(in: container.window)
-    if let window = container.window {
-      let values: [CGFloat] = [window.bounds.width, window.bounds.height,
-                    windowHeader?.minX ?? 0, windowHeader?.minY ?? 0,
-                    windowHeader?.width ?? 0, windowHeader?.height ?? 0]
-      if reportedPortraitHeader != values {
-        reportedPortraitHeader = values
-        DispatchQueue.main.async { [weak self] in
-          self?.channel.invokeMethod("portraitHeaderGeometry", arguments: values)
-        }
-      }
-    }
+    let windowHeader = container.reportPortraitHeader(to: channel, previous: &reportedPortraitHeader)
     let portraitHeader = floatingTitle == nil && !backdropOnly ? nil : windowHeader
 
     if standaloneLargeTitle, let scroll = standaloneSurface as? UIScrollView,
@@ -312,7 +338,7 @@ private final class IosNavigationBarView: NSObject, FlutterPlatformView {
       return
     }
     if standaloneControl {
-      reportRailGeometry()
+      container.reportRailGeometry(to: channel)
       if let surface = standaloneSurface {
         let size = surface.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         surface.frame = CGRect(x: (container.bounds.width - size.width) / 2,
@@ -474,26 +500,6 @@ private final class IosNavigationBarView: NSObject, FlutterPlatformView {
       }
     }
     reportAvatarBounds()
-  }
-
-  private func reportRailGeometry() {
-    #if canImport(UIKit, _version: 9127.0.85)
-    guard #available(iOS 27.1, *), let window = container.window else { return }
-    guard let rail = window.buzzRailGeometry else { return }
-    let division = window.reservedRegions(kind: .division)
-      .first { $0.isActive && $0.frame.height >= window.bounds.height - 1
-        && $0.frame.minX > 0 && $0.frame.maxX < window.bounds.width }
-    let fold: Any = division.map { region -> Any in
-      [region.frame.minX, region.frame.minY, region.frame.width, region.frame.height]
-    } ?? NSNull()
-    let values: [String: Any] = ["bookDivision": fold, "centerX": rail.center,
-                               "topClearance": rail.top as Any? ?? NSNull(),
-                               "windowWidth": window.bounds.width,
-                               "windowHeight": window.bounds.height]
-    DispatchQueue.main.async { [weak self] in
-      self?.channel.invokeMethod("railGeometry", arguments: values)
-    }
-    #endif
   }
 
   private func reportAvatarBounds() {
