@@ -305,11 +305,8 @@ class HomePage extends HookConsumerWidget {
     void cover(VoidCallback action) => covering(action)!();
     void openSearch() =>
         cover(() => _pushSearch(context, sidebarWidth, reducedMotion));
-    void openSettings() => cover(
-      () => Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: settingsPageBuilder)),
-    );
+    void openSettings() =>
+        cover(() => Navigator.of(context).push(_settingsRoute(reducedMotion)));
     final community = ref.watch(activeCommunityProvider).unwrapPrevious().value;
     final communityName = community?.name.trim() ?? '';
     final communityIcon = community == null
