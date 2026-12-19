@@ -1,3 +1,8 @@
+import '../../helpers/fake_relay.dart';
+import '../../shared/verified_profiles/verified_profile_fixture.dart';
+import 'package:buzz/shared/verified_profiles/verified_profile_discovery_fetch.dart';
+import 'package:buzz/shared/identity_names/identity_names_provider.dart';
+import 'package:buzz/shared/verified_profiles/verified_profile.dart';
 import 'package:buzz/shared/widgets/frosted_app_bar.dart';
 import 'package:buzz/shared/widgets/ios_glass_navigation_button.dart';
 import 'package:buzz/shared/widgets/frosted_scaffold.dart';
@@ -8,6 +13,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import 'package:buzz/shared/verified_profiles/verified_profile_directory.dart';
 import 'package:buzz/features/settings/settings_page.dart';
 import 'package:buzz/shared/widgets/adaptive_conversation_pane.dart';
 import 'package:buzz/shared/community/community_membership_provider.dart';
@@ -26,6 +32,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _VerifiedPeople extends VerifiedProfilesNotifier {
+  @override
+  Map<String, VerifiedProfile> build() => {
+    for (final key in ['a', 'b'])
+      key * 64: VerifiedProfile(
+        displayName: 'user-$key',
+        username: 'handle-$key',
+        fullName: key == 'a' ? 'Alex Example' : null,
+        issuerLabel: 'Example',
+        verifiedAt: 1000,
+        checked: true,
+        multipleIssuers: false,
+      ),
+  };
+}
 
 void main() {
   testWidgets('Settings keeps the navigation title blank while scrolling', (
@@ -99,7 +121,13 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [savedPrefsProvider.overrideWithValue(prefs)],
+        overrides: [
+          savedPrefsProvider.overrideWithValue(prefs),
+          verifiedNamesEnabledProvider.overrideWithBuild(
+            (ref, notifier) => true,
+          ),
+          verifiedProfilesProvider.overrideWith(_VerifiedPeople.new),
+        ],
         child: MaterialApp(
           theme: AppTheme.light(),
           home: SettingsPage(
@@ -185,6 +213,36 @@ void main() {
     }
     expect(find.byIcon(Icons.check), findsNothing);
     expect(find.text('Follow-up behavior'), findsOneWidget);
+    Finder cardFor(String label) =>
+        find.ancestor(of: find.text(label), matching: find.byType(AppListCard));
+    expect(
+      tester.element(cardFor('Show people by')),
+      isNot(same(tester.element(cardFor('Follow-up behavior')))),
+    );
+    final scope = ProviderScope.containerOf(
+      tester.element(find.text('Show people by')),
+    );
+    String label(String key) => scope
+        .read(identityNameSourcesProvider)
+        .scope([key * 64])
+        .labelFor(key * 64);
+    expect(find.text('Display name'), findsOneWidget);
+    expect(label('a'), 'user-a');
+    await tester.tap(find.text('Show people by'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Full name'));
+    await tester.pumpAndSettle();
+    expect(find.text('Full name'), findsOneWidget);
+    expect(prefs.getString('buzz-name-preference.v1'), 'full-name');
+    expect(label('a'), 'Alex Example');
+    expect(label('b'), 'user-b');
+    await tester.tap(find.text('Show people by'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Display name'));
+    await tester.pumpAndSettle();
+    expect(find.text('Display name'), findsOneWidget);
+    expect(label('a'), 'user-a');
+    expect(prefs.getString('buzz-name-preference.v1'), 'username');
     expect(find.text('Set status'), findsOneWidget);
     expect(
       Navigator.of(tester.element(find.text('Set status'))).canPop(),
@@ -773,10 +831,18 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
 
+    final relay = FakeRelay();
     _usePhoneViewport(tester);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [savedPrefsProvider.overrideWithValue(prefs)],
+        overrides: [
+          ...relay.overrides,
+          savedPrefsProvider.overrideWithValue(prefs),
+          verifiedProfileDiscoveryFetchProvider.overrideWith(
+            (ref) =>
+                () async => discoveryDocument(authority),
+          ),
+        ],
         child: MaterialApp(
           theme: AppTheme.light(),
           home: SettingsPage(
@@ -805,6 +871,13 @@ void main() {
     await tester.tap(find.text('Chats').first);
     await tester.pumpAndSettle();
     expect(find.text('Follow-up behavior'), findsOneWidget);
+    expect(find.text('Show people by'), findsOneWidget);
+    expect(
+      relay.reqs
+          .expand((req) => req.skip(2))
+          .where((filter) => filter.containsKey('#d')),
+      isEmpty,
+    );
     expect(
       tester
           .widgetList<UiKitView>(find.byType(UiKitView))
