@@ -24,6 +24,7 @@ import 'package:buzz/shared/theme/buzz_icons.dart';
 import 'package:buzz/shared/push/dev_push_lease.dart';
 import 'package:buzz/shared/push/push_relay_capability_provider.dart';
 import 'package:buzz/shared/relay/app_lifecycle_provider.dart';
+import 'package:buzz/shared/relay/nip11_document.dart';
 import 'package:buzz/shared/widgets/app_list.dart';
 import 'package:buzz/shared/widgets/app_list_card.dart';
 import 'package:flutter/material.dart';
@@ -840,7 +841,7 @@ void main() {
           savedPrefsProvider.overrideWithValue(prefs),
           verifiedProfileDiscoveryFetchProvider.overrideWith(
             (ref) =>
-                () async => discoveryDocument(authority),
+                () async => Nip11Document(discoveryDocument(authority)),
           ),
         ],
         child: MaterialApp(
