@@ -528,6 +528,8 @@ class App extends HookConsumerWidget {
                     ? const QuickSendHost()
                     : null,
                 settingsPageBuilder: _buildSettingsPage,
+                presenceSettingsPageBuilder: (_) =>
+                    const _SettingsPageContent(openPresence: true),
                 communityInvitePageBuilder: (_) => const CommunityInvitePage(),
               ),
             ),
@@ -625,12 +627,13 @@ class App extends HookConsumerWidget {
 Widget _buildSettingsPage(BuildContext context) => const _SettingsPageContent();
 
 class _SettingsPageContent extends ConsumerWidget {
-  const _SettingsPageContent();
+  const _SettingsPageContent({this.openPresence = false});
+  final bool openPresence;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return SettingsPage(
-      profileHeader: const SettingsProfileHeader(),
+      profileHeader: SettingsProfileHeader(openPresence: openPresence),
       profileEditPageBuilder: (_) =>
           const ProfileEditPage(startInPhotoEditor: true),
       onSetStatus: (context) => showSetStatusSheet(
