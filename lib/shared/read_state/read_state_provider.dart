@@ -22,7 +22,7 @@ class ReadStateState {
   final int retentionFloor;
 
   /// Whether the last read-state sync failed: the snapshot did not load or
-  /// an update was not published. Retries continue in the background.
+  /// decode, or an update was not published.
   final bool syncFailed;
 
   /// Whether the relay refused read state for the rest of this session.
@@ -131,6 +131,7 @@ class ReadStateState {
 }
 
 class ReadStateNotifier extends Notifier<ReadStateState> {
+  final _snapshotRevision = ValueNotifier(0);
   ReadStateManager? _manager;
   bool _isInitialized = false;
   // Device-local `msg:` forces: their channel, their thread root, and the
@@ -188,6 +189,9 @@ class ReadStateNotifier extends Notifier<ReadStateState> {
       signedEventRelay: signedRelay,
       remoteEnabled: true,
       onChanged: () => _emitManagerState(manager),
+      onSnapshotChanged: () {
+        if (_manager == manager) _snapshotRevision.value++;
+      },
       isConnected: () =>
           ref.read(relaySessionProvider).status == SessionStatus.connected,
     );
@@ -214,7 +218,10 @@ class ReadStateNotifier extends Notifier<ReadStateState> {
         unawaited(manager.flush(foldViewportReads: true));
       } else if (next == AppLifecycleState.resumed) {
         manager.maintainOverrideClock();
-        unawaited(manager.retrySync());
+        // Decided: while an unreadable marker blocks Mark unread, keep Retry
+        // visible. Recheck only on a Retry tap or reconnect. Network failures
+        // can still retry on resume.
+        unawaited(manager.retrySync(automatic: true));
       }
     });
 
@@ -523,7 +530,7 @@ class ReadStateNotifier extends Notifier<ReadStateState> {
       threadFollows: Map.unmodifiable(manager.threadFollows),
       threadFollowsIncomplete: manager.threadFollowsIncomplete,
       syncError: manager.syncError,
-      syncFailed: manager.syncError != null,
+      syncFailed: manager.syncFailed,
       syncUnsupported: manager.remoteUnsupported,
       loadPending: manager.loadPending,
       failedClears: manager.failedClears,
@@ -534,6 +541,20 @@ class ReadStateNotifier extends Notifier<ReadStateState> {
 final readStateProvider = NotifierProvider<ReadStateNotifier, ReadStateState>(
   ReadStateNotifier.new,
 );
+
+/// Queue and HTTP dispatch both check this live verdict. Losing a snapshot
+/// invalidates only this provider, without rebuilding the channel list.
+final nipRsSettledProvider = Provider<bool>((ref) {
+  final state = ref.watch(readStateProvider);
+  final notifier = ref.read(readStateProvider.notifier);
+  final signal = notifier._snapshotRevision;
+  void changed() => ref.invalidateSelf();
+  signal.addListener(changed);
+  ref.onDispose(() => signal.removeListener(changed));
+  return state.isReady &&
+      !state.loadPending &&
+      notifier._manager?.snapshotRead == true;
+});
 
 /// The channels the reader marked unread themselves. Read state publishes a
 /// new value on every read-marker advance; this one notifies only when the

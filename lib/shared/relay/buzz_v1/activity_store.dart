@@ -227,12 +227,54 @@ class _Paused implements Exception {
 class ActivityStore extends ChangeNotifier {
   ActivityStore({
     required ActivityRead read,
+    this.onRead,
+    this.onRefused,
     required ActivityStorage storage,
     math.Random? random,
   }) : _read = read,
        _storage = storage,
        _random = random ?? math.Random() {
     loaded = _load();
+  }
+
+  final VoidCallback? onRead;
+  final void Function(int)? onRefused;
+  DateTime? _blockedUntil;
+  bool get canSend =>
+      !paused &&
+      (_blockedUntil == null || !clock.now().isBefore(_blockedUntil!));
+
+  /// A relay wait applies to both routes, including requests awaiting auth.
+  void requestFailed(BuzzV1Exception error) {
+    if (error.status == 401 ||
+        error.status == 403 ||
+        error.status == 404 ||
+        error.status == 410) {
+      _epoch++;
+      _again = false;
+      _resume = null;
+      _retryAt = null;
+      _retryTimer?.cancel();
+      onRefused?.call(error.status);
+    } else {
+      _respectWait(error);
+    }
+  }
+
+  void _respectWait(BuzzV1Exception error) {
+    if (_transient(error) && error.retryAfter != null) {
+      final until = clock.now().add(
+        Duration(
+          milliseconds: math.min(
+            error.retryAfter!.inMilliseconds,
+            _retryAfterMax.inMilliseconds,
+          ),
+        ),
+      );
+      if (_blockedUntil == null || until.isAfter(_blockedUntil!)) {
+        _blockedUntil = until;
+      }
+    }
   }
 
   final ActivityRead _read;
@@ -397,7 +439,7 @@ class ActivityStore extends ChangeNotifier {
   /// paused is dropped unsent ([HostedRequestExpired]), and counts as paused
   /// too.
   Future<ActivityPage> _request({String? since, String? before}) async {
-    if (_paused) throw const _Paused();
+    if (!canSend) throw const _Paused();
     try {
       if (before == null) _readsStarted++;
       return await _readPage(since, before);
@@ -544,7 +586,8 @@ class ActivityStore extends ChangeNotifier {
   /// no timer runs: [unpause] arms it for what is left.
   void _armRetry() {
     final retryAt = _retryAt;
-    if (_paused || retryAt == null) return;
+    if (paused || retryAt == null) return;
+    _retryTimer?.cancel();
     _retryTimer = Timer(retryAt.difference(clock.now()), () {
       _retryAt = null;
       unawaited(sync());
@@ -565,16 +608,23 @@ class ActivityStore extends ChangeNotifier {
       _retryAt = null;
       _status = ActivityStatus.ready;
       if (changed || _markerDue) _persist(changes);
+      if (changed || before != _status) _state = null;
+      onRead?.call();
       return changed || before != _status;
     } on Object catch (error) {
-      if (dropped()) return false;
+      if (dropped()) {
+        if (!_closed && error is BuzzV1Exception) _respectWait(error);
+        return false;
+      }
       if (error is _Paused) {
-        // The state stays as it was: a fill not finished still loads.
+        // A simultaneous write may have blocked a later page during auth.
+        if (!paused && !canSend) _deferRead();
         _again = false;
         return false;
       }
       debugPrint('buzz_v1 activity read failed: $error');
       _failed(error);
+      if (error is BuzzV1Exception) requestFailed(error);
       _again = false;
       return before != _status;
     }
@@ -597,12 +647,21 @@ class ActivityStore extends ChangeNotifier {
     } while (_again && !_closed && !_paused);
   }
 
+  void _deferRead() {
+    _retryAt = _blockedUntil;
+    _armRetry();
+  }
+
   /// Reads `since` (or page one with no marker). Concurrent calls share one
   /// read, plus one more after it when asked meanwhile. Waits out a backoff.
   Future<void> sync() {
     final retryAt = _retryAt;
     final waiting = retryAt != null && clock.now().isBefore(retryAt);
-    if (_closed || _paused || waiting) return Future.value();
+    if (paused || waiting) return Future.value();
+    if (!canSend) {
+      _deferRead();
+      return Future.value();
+    }
     if (_reading case final reading?) {
       _again = true;
       return reading;
