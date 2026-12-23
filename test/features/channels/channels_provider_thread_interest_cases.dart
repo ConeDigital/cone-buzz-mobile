@@ -137,8 +137,12 @@ void _threadInterestCases() {
               ],
             ),
             buzzV1DiscoveryProvider.overrideWithValue(
-              (_, {canSend}) async =>
-                  (activity: false, followSync: false, signalAuthor: null),
+              (_, {canSend}) async => (
+                activity: false,
+                carryState: false,
+                followSync: false,
+                signalAuthor: null,
+              ),
             ),
           ],
           savedPrefsProvider.overrideWithValue(prefs),

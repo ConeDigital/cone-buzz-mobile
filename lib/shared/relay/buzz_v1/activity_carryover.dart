@@ -174,28 +174,47 @@ enum _Stop {
 class ActivityCarryover {
   ActivityCarryover({
     required ActivityStore store,
-    required this.send,
+    required Future<List<IntentOutcome>> Function(List<ReadIntent>) send,
+    this.canTransfer,
     required CarryoverSource source,
     this.onCompleted,
     required ValueListenable<bool> settled,
     math.Random? random,
-  }) : _store = store,
+  }) : _send = send,
+       _store = store,
        _source = source,
        _settled = settled,
        _random = random ?? math.Random() {
     _store.muteEdits?.addListener(_editAdded);
   }
 
-  void _editAdded() {
-    if (_running == null) {
-      unawaited(run());
-    } else {
-      _editArrived = true;
-    }
-  }
+  void _editAdded() => unawaited(run());
+
+  bool carryStateAdvertised = false;
+  bool get waitingForCarryState =>
+      !carryStateAdvertised && _useCarryState == true && _pending.isNotEmpty;
 
   final ActivityStore _store;
-  final Future<List<IntentOutcome>> Function(List<ReadIntent>) send;
+  final Future<List<IntentOutcome>> Function(List<ReadIntent>) _send;
+  final bool Function()? canTransfer;
+  Future<List<IntentOutcome>> send(List<ReadIntent> batch) async {
+    final result = await _send(batch);
+    // During rollout an older replica can reject a protected import.
+    // Retry the same operands with normal backoff, never as set_state.
+    final outcomes = batch.first.type == ReadIntentType.carryState
+        ? [
+            for (final outcome in result)
+              outcome == IntentOutcome.invalid
+                  ? IntentOutcome.unknown
+                  : outcome,
+          ]
+        : result;
+    if (outcomes.isNotEmpty && !outcomes.contains(IntentOutcome.unknown)) {
+      _failures = 0;
+    }
+    return outcomes;
+  }
+
   final VoidCallback? onCompleted;
   final CarryoverSource _source;
 
@@ -208,9 +227,19 @@ class ActivityCarryover {
   int _failures = 0;
   int _unready = 0;
   bool _closed = false;
-  bool _editArrived = false;
+  bool _drainRequested = false;
 
   late final _journal = _store.migrationJournal;
+  // A journal predating the extension could only have sent set_state.
+  late bool? _useCarryState =
+      _journal['carryState'] as bool? ??
+      ((_journal['pending'] as Map?)?.isNotEmpty == true ||
+              _known.isNotEmpty ||
+              _owned.isNotEmpty
+          ? false
+          : null);
+  // For carry_state, applied can mean a newer choice won. These channels
+  // may only be reversed with another protected import, never a live edit.
   late final _owned = Set<String>.from(_journal['owned'] ?? []);
   late final _pending = Map<String, bool>.from(_journal['pending'] ?? {});
   late final _known = Map<String, bool>.from(_journal['known'] ?? {});
@@ -222,6 +251,7 @@ class ActivityCarryover {
     _dirty = true;
     final saved = await _store.checkpoint(
       jsonEncode({
+        if (_useCarryState != null) 'carryState': _useCarryState,
         'owned': _owned.toList(),
         'pending': _pending,
         'known': _known,
@@ -254,10 +284,17 @@ class ActivityCarryover {
       return Future.value();
     }
     if (_waiting != null) return Future.value();
-    return _running ??= _attempt().whenComplete(() {
+    // A reconnect can arrive as the offline attempt finishes. Coalesce it
+    // with edits received during the attempt and recheck pending work once.
+    final running = _running;
+    if (running != null) {
+      _drainRequested = true;
+      return running;
+    }
+    return _running = _attempt().whenComplete(() {
       _running = null;
-      if (_editArrived) {
-        _editArrived = false;
+      if (_drainRequested) {
+        _drainRequested = false;
         if (_store.carried && _store.muteEdits?.hasWork == true) {
           unawaited(run());
         }
@@ -275,7 +312,13 @@ class ActivityCarryover {
       stop = _Stop.unknown;
     }
     switch (stop) {
-      case null || _Stop.waiting:
+      case null:
+        _failures = 0;
+        return;
+      case _Stop.waiting:
+        // A relay deadline expires without a connection or lifecycle event.
+        final wait = _store.remainingWait;
+        if (wait != null && !_store.paused) _later(wait);
         return;
       case _Stop.unknown:
         _later(oneTimeBackoff(_failures++, _random));
@@ -288,12 +331,18 @@ class ActivityCarryover {
   // A refusal blocks new sends but does not undo a write already applied.
   // A clear or disposal retires the identity that submitted the write.
   bool get _ready =>
-      !_closed && !_store.paused && _settled.value && _store.listLoaded;
+      !_closed &&
+      !_store.paused &&
+      _settled.value &&
+      _store.listLoaded &&
+      (canTransfer?.call() ?? true);
 
   /// One pass. Null when the carryover settled.
   Future<_Stop?> _move() async {
     if (_dirty && !await _checkpoint()) return _Stop.unknown;
     if (_store.carried) return _drainEdits();
+    final edits = _store.muteEdits;
+    if (edits != null && !await edits.flush()) return _Stop.unknown;
     if (_plan != null) return _ready ? _finishPlan() : _Stop.waiting;
     while (true) {
       final current = _readyMutes;
@@ -314,11 +363,15 @@ class ActivityCarryover {
         }
       }
       if (_pending.isNotEmpty) {
+        _useCarryState ??= carryStateAdvertised;
         if (!await _checkpoint()) return _Stop.unknown;
-        if (_readyMutes == null) return _Stop.waiting;
+        if (_readyMutes == null || waitingForCarryState) return _Stop.waiting;
         final writes = [
           for (final e in _pending.entries.take(activityMaxIntents))
-            ReadIntent.setState(e.key, muted: e.value),
+            if (_useCarryState!)
+              ReadIntent.carryState(e.key, muted: e.value)
+            else
+              ReadIntent.setState(e.key, muted: e.value),
         ];
         final access = _store.access;
         final outcomes = await send(writes);
@@ -361,9 +414,7 @@ class ActivityCarryover {
         ))
           _carryKey(intent),
       };
-      _store.muteEdits
-        ?..cutoff = _plan!.toList()
-        ..active = true;
+      _store.muteEdits?.cutoff = _plan!.toList();
       return _finishPlan();
     }
   }
@@ -402,19 +453,20 @@ class ActivityCarryover {
     if (edits == null) return null;
     while (edits.hasWork) {
       if (!_ready) return _Stop.waiting;
-      final edit = await edits.firstSaved();
-      if (edit == null) {
+      final batch = await edits.savedBatch();
+      if (batch.isEmpty) {
         if (edits.hasWork) return _Stop.unknown;
         break;
       }
       if (!_ready) return _Stop.waiting;
       final access = _store.access;
-      final answer = await send([
-        ReadIntent.setState(edit.key, muted: edit.value),
-      ]);
+      // A mark closes carryover for the entire account. Only this path,
+      // after the durable completion flag, can dispatch queued actions.
+      if (!_store.carried) return _Stop.waiting;
+      final answer = await send(batch);
       if (_closed || access != _store.access) return _Stop.waiting;
-      if (answer.single == IntentOutcome.unknown ||
-          !await edits.acknowledge(edit)) {
+      if (!await edits.checkpointBatch(batch, answer) ||
+          answer.contains(IntentOutcome.unknown)) {
         return _Stop.unknown;
       }
     }

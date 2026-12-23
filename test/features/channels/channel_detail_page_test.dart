@@ -1,9 +1,15 @@
+import '../../shared/relay/buzz_v1/recorded_marks.dart';
+import 'package:buzz/shared/relay/buzz_v1/activity_api.dart' show ReadIntent;
+import 'package:buzz/shared/relay/buzz_v1/activity_provider.dart'
+    show buzzV1ActivityProvider, BuzzV1ActivitySwitch;
 import 'package:buzz/shared/widgets/app_route_observer.dart';
 import 'package:buzz/shared/widgets/android_foldable.dart';
 import 'package:buzz/features/channels/text_outbox_provider.dart';
 import 'package:buzz/shared/outbox/text_outbox_store.dart';
 import 'package:buzz/shared/widgets/native_profile_sheet.dart';
 import 'package:buzz/features/forum/forum_thread_page.dart';
+import 'package:buzz/features/forum/forum_provider.dart';
+import 'package:buzz/features/forum/forum_models.dart' show ForumPostsResponse;
 import 'package:buzz/features/home/messages_navigation_bar.dart';
 import 'package:buzz/shared/widgets/reply_connector_painter.dart';
 import 'package:duo_kit/duo_kit.dart';
@@ -4847,9 +4853,14 @@ void main() {
           version: 0,
         ),
       );
+      final sink = RecordedMarks();
+      BuzzV1ActivitySwitch.debugEnabledOverride = true;
+      addTearDown(() => BuzzV1ActivitySwitch.debugEnabledOverride = null);
+      final history = _FakeMessagesNotifier([]);
       final dmChannel = Channel(
         id: _channelId,
         name: 'DM',
+        lastMessageAt: DateTime.fromMillisecondsSinceEpoch(1300000),
         channelType: 'dm',
         visibility: 'private',
         description: 'Direct message',
@@ -4863,23 +4874,9 @@ void main() {
 
       await tester.pumpWidget(
         _buildTestable(
-          messages: [
-            _textMsg(
-              id: 'msg1',
-              pubkey: 'alice',
-              content: 'First',
-              createdAt: 1100,
-            ),
-            _textMsg(
-              id: 'reply1',
-              pubkey: 'alice',
-              content: 'Newest reply',
-              createdAt: 1300,
-              extraTags: const [
-                ['e', 'msg1', '', 'reply'],
-              ],
-            ),
-          ],
+          messages: const [],
+          messagesNotifier: history,
+          extraOverrides: [buzzV1ActivityProvider.overrideWith(() => sink)],
           channel: dmChannel,
           relaySessionNotifier: PresenceTestRelay()..emptySnapshots = true,
           users: const {
@@ -4890,6 +4887,37 @@ void main() {
       );
       await tester.pump();
 
+      expect(readState.markedContexts[_channelId], 1300);
+      expect(sink.marks, isEmpty);
+      history.setMessages([
+        _textMsg(
+          id: 'a' * 64,
+          pubkey: 'alice',
+          content: 'First',
+          createdAt: 1100,
+        ),
+        _textMsg(
+          id: 'b' * 64,
+          pubkey: 'alice',
+          content: 'Second',
+          createdAt: 1100,
+        ),
+        _textMsg(
+          id: 'reply1',
+          pubkey: 'alice',
+          content: 'Newest reply',
+          createdAt: 1300,
+          extraTags: [
+            ['e', 'a' * 64, '', 'reply'],
+          ],
+        ),
+      ]);
+      await tester.pump();
+      await tester.pump();
+      expect(
+        sink.marks.single.toWire(),
+        ReadIntent.markThrough(_channelId, 'b' * 64).toWire(),
+      );
       // No dwell needed: opening the DM reads through its newest message,
       // replies included.
       expect(readState.markedContexts[_channelId], 1300);
@@ -6075,6 +6103,7 @@ void main() {
       final forumChannel = Channel(
         id: _channelId,
         name: 'design-forum',
+        lastMessageAt: DateTime.fromMillisecondsSinceEpoch(1300000),
         channelType: 'forum',
         visibility: 'open',
         description: 'Talk through design changes',
@@ -6084,14 +6113,72 @@ void main() {
         isMember: true,
       );
 
+      var latest = 1200;
+      final sink = RecordedMarks();
+      BuzzV1ActivitySwitch.debugEnabledOverride = true;
+      addTearDown(() => BuzzV1ActivitySwitch.debugEnabledOverride = null);
       await tester.pumpWidget(
-        _buildTestable(messages: const [], channel: forumChannel),
+        _buildTestable(
+          messages: const [],
+          channel: forumChannel,
+          readStateNotifier: _SynchronousReadStateNotifier(
+            const ReadStateState(
+              isReady: true,
+              pubkey: 'self',
+              contexts: {},
+              version: 0,
+            ),
+          ),
+          extraOverrides: [
+            buzzV1ActivityProvider.overrideWith(() => sink),
+            forumPostsProvider(_channelId).overrideWith(
+              (ref) async => ForumPostsResponse.fromEvents([
+                for (final at in [1400, latest])
+                  NostrEvent(
+                    id: '$at',
+                    pubkey: 'alice',
+                    kind: 45001,
+                    createdAt: at,
+                    content: 'Post',
+                    tags: const [
+                      ['h', _channelId],
+                    ],
+                    sig: '',
+                  ),
+              ]),
+            ),
+          ],
+        ),
       );
-      // Allow the forum posts future provider to settle. It will error
-      // because the stub relay has no real backend, but the ForumPostsView
-      // should still render (showing an error or loading state).
+      await tester.pump();
       await tester.pump(const Duration(seconds: 1));
+      expect(
+        sink.marks.single.toWire(),
+        ReadIntent.markThrough(_channelId, '1200').toWire(),
+      );
+      await tester.pumpAndSettle();
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(ForumPostsView)),
+        listen: false,
+      );
+      FrostedScaffold page() =>
+          tester.widget<FrostedScaffold>(find.byType(FrostedScaffold).first);
+      final original = page();
+      Future<void> refresh() async {
+        scope.invalidate(forumPostsProvider(_channelId));
+        await tester.pump();
+        await tester.pumpAndSettle();
+      }
 
+      await refresh();
+      expect(
+        identical(original, page()),
+        isTrue,
+        reason: 'Identical forum posts should leave the parent alone',
+      );
+      latest = 1250;
+      await refresh();
+      expect(sink.marks.map((m) => m.messageId), ['1200', '1250']);
       // The old placeholder text should be gone.
       expect(find.text('Forum threads are not on mobile yet'), findsNothing);
       // The compose bar for stream messages should not appear.
