@@ -15,6 +15,10 @@ import 'package:buzz/shared/channels/saved_message_store.dart';
 import 'package:buzz/shared/crypto/event_signing.dart';
 import 'package:buzz/shared/outbox/text_outbox_store.dart';
 import 'package:buzz/shared/relay/buzz_v1/activity_api.dart';
+import 'package:buzz/shared/relay/buzz_v1/activity_client.dart'
+    show debugRunBuzzV1Decode;
+import 'package:buzz/shared/relay/buzz_v1/activity_edit_records.dart'
+    show editFile;
 import 'package:buzz/shared/relay/buzz_v1/activity_mute_edits.dart';
 import 'package:buzz/shared/relay/buzz_v1/activity_store.dart';
 import 'package:buzz/shared/relay/nostr_models.dart';
@@ -381,6 +385,81 @@ class _CommunityTests {
         ], relayAuthor: null);
         expect(await _readSaved(saved, savedScope), isNull);
         expect(await _readSaved(saved, otherSavedScope), hasLength(1));
+      },
+    );
+
+    test(
+      'last membership waits for a queue save and rejoin can save again',
+      () async {
+        final root = await Directory.systemTemp.createTemp('shared_queue');
+        addTearDown(() => root.delete(recursive: true));
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final keys = nostr.Keys.generate();
+        Community member(String name) => Community.create(
+          name: name,
+          relayUrl: 'wss://shared.example.org',
+          nsec: keys.nsec,
+        );
+        final one = member('One');
+        final two = member('Two');
+        await communityStorage.saveAll([one, two]);
+        final scope = activityStorageKey(keys.public, one.relayUrl);
+        final provider = activityMuteEditsProvider(scope);
+        final file = editFile(root, scope);
+        final release = Completer<void>();
+        var deletingDuringSave = false;
+        var saving = false;
+        container = createContainer(
+          overrides: [
+            savedPrefsProvider.overrideWithValue(prefs),
+            outboxDirectoryLookupProvider.overrideWithValue(() async {
+              if (saving && !release.isCompleted) deletingDuringSave = true;
+              return root;
+            }),
+          ],
+        );
+        await container.read(communityListProvider.future);
+        final list = container.read(communityListProvider.notifier);
+        final writer = container.read(provider);
+        writer.record('old', true);
+        expect(await writer.flush(), isTrue);
+        await list.removeCommunity(one.id);
+        expect(file.existsSync(), isTrue);
+
+        final run = debugRunBuzzV1Decode;
+        addTearDown(() => debugRunBuzzV1Decode = run);
+        debugRunBuzzV1Decode = <T>(T Function() work) async {
+          saving = true;
+          await release.future;
+          return run(work);
+        };
+        writer.record('held', true);
+        expect(saving, isTrue);
+        final removed = Completer<void>();
+        final subscription = container.listen(communityListProvider, (_, next) {
+          if (next.requireValue.isEmpty) removed.complete();
+        });
+        final removal = list.removeCommunity(two.id);
+        await removed.future;
+        subscription.close();
+        // Let the in-memory membership lookup finish with the save held.
+        await Future<void>.delayed(Duration.zero);
+        release.complete();
+        await removal;
+        await writer.flush();
+        expect(deletingDuringSave, isFalse);
+        expect(file.existsSync(), isFalse);
+
+        await communityStorage.save(member('Rejoined'));
+        await container.refresh(communityListProvider.future);
+        final rejoined = container.read(provider);
+        rejoined.record('new', true);
+        expect(await rejoined.flush(), isTrue);
+        final reopened = ActivityMuteEdits(prefs, scope, () async => root);
+        expect((await reopened.savedBatch()).map((edit) => edit.channelId), [
+          'new',
+        ]);
       },
     );
 
