@@ -17,7 +17,14 @@ NIP-RS or confirm it is absent. Carry every conversation and listed thread
 shown unread, including persisted Activity overrides that still reopen a
 listed row. Marks saved before per-account Activity state are not transferred
 because their account is unknown. A missing marker alone is insufficient.
-Carry the thread itself even when its parent is highlighted.
+While the one-time transfer is open, carry a listed unread thread and
+its highlighted parent channel. A followed reply alone can put a dot on the channel.
+A full page of quiet replies can also leave a backlog hint because the
+page may hide an older unread post.
+Both can carry the channel even when its timeline is read. This needs no
+queued read. It preserves the channel flag when a reply page hides an
+older mention without downloading more pages to distinguish the two cases.
+
 Wait for the first Activity result. If a replacement is loading and the
 held result is incomplete or omitted current DMs, give it up to eight
 seconds from the first such check. Further reloads share that deadline.
@@ -51,6 +58,27 @@ The first ordinary mark on any device closes carryover for the entire account.
 Only unread flags transfer. A chat read on this phone before it began
 sending marks can appear unread at cutover if the relay still has it unread.
 Old mention counts and divider positions do not transfer.
+
+On first sync, if the phone saves a channel or thread as unread in its
+transfer plan, it drops earlier queued reads through a message in that
+same channel timeline or thread. This includes reads after upgrade but
+before the plan is saved. It protects newer unread messages, even though
+the relay may already have finished the transfer on another device.
+A mention you read in that window can count in Mentions again, even in a
+muted channel. If you marked a chat unread and then read it in that window,
+the earlier Mark Unread can replay alone and reopen the chat even after
+desktop read it. This flag does not rewind to an older message. Reading
+to the bottom on the same phone may send nothing if its local position
+already covers the last post and it has no local unread flag. The phone
+can look read while a device displaying relay state shows the channel
+unread. Both carried and replayed flags last until the relay receives a
+`mark_through` for that timeline. A desktop sending relay reads can send
+one when the reader stays at the bottom. On the phone, reading a newer
+top-level post to the bottom or choosing Mark Unread then Mark Read with
+a valid timeline message can send one. Simply reopening an ordinary
+channel on the phone or reading a nonbroadcast thread reply alone does
+not clear the parent channel. These limits also apply when a thread dot or
+backlog hint causes the phone to discard an earlier queued channel read.
 
 Carryover starts one eight-second timer the first time it needs a thread
 author while the app is in the foreground and unread history is complete
@@ -174,7 +202,8 @@ This also protects mentions the phone had never loaded.
 - Apply a queued mark immediately and retain it outside the disposable cache.
   Update highlights, groups and counts together, including known mentions
   through the anchor in that scope. Withhold uncertain numbers offline.
-  Send it after carryover. Retry an uncertain write with the original operands
+  Send it after carryover unless the first-sync exception above applies.
+  Retry an uncertain write with the original operands
   before later marks in that scope. A message unread rewinds from that message
   in its timeline or thread. Respect the account floor and any earlier unread.
   Capture the divider on entry before marking read. Use `unread_from` or
