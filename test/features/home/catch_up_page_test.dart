@@ -93,9 +93,17 @@ class _ConnectingRelay extends RelaySessionNotifier {
 }
 
 class _Profiles extends UserCacheNotifier {
+  void rename(String key, String name) {
+    state = {...state, key: UserProfile(pubkey: key, displayName: name)};
+  }
+
   @override
   Map<String, UserProfile> build() => {
     author: const UserProfile(pubkey: author, displayName: 'Honey'),
+    'alexandra': const UserProfile(
+      pubkey: 'alexandra',
+      displayName: 'Alexandra Rivera',
+    ),
     'long-byline': const UserProfile(
       pubkey: 'long-byline',
       displayName:
@@ -149,7 +157,7 @@ Future<void> _openHome(
   bool extraChannel = false,
   bool forum = false,
   bool includeDm = false,
-  bool groupDm = false,
+  int dmPeers = 1,
   Future<HomeFeedResponse> Function()? activityLoad,
   bool useLiveRows = false,
   List<InboxItem>? observedRows,
@@ -327,7 +335,7 @@ Future<void> _openHome(
               extraChannel: extraChannel,
               forum: forum,
               includeDm: includeDm,
-              groupDm: groupDm,
+              dmPeers: dmPeers,
               completeWindow: completeWindow,
             ),
           ),
@@ -1033,16 +1041,13 @@ void main() {
           find.descendant(
             of: card,
             matching: find.text(
-              card == thread ? 'Thread in DM with Honey' : 'DM with Honey',
+              card == thread ? 'Thread in DM with Honey' : 'DM with',
             ),
           ),
           findsOneWidget,
         );
       }
-      final heading = find.descendant(
-        of: top,
-        matching: find.text('DM with Honey'),
-      );
+      final heading = find.descendant(of: top, matching: find.text('DM with'));
       final avatar = find.descendant(
         of: top,
         matching: find.byType(AvatarImage),
@@ -1051,10 +1056,27 @@ void main() {
         find.descendant(of: top, matching: find.byType(Card)),
         findsOneWidget,
       );
-      expect(
-        tester.getBottomLeft(heading).dy,
-        lessThan(tester.getTopLeft(avatar).dy),
+      final name = find.descendant(of: top, matching: find.text('Honey'));
+      expect(tester.widget<Text>(name).style?.fontWeight, FontWeight.w600);
+      expect(tester.widget<Text>(name).style?.fontSize, 26);
+      expect(tester.widget<Text>(heading).style?.fontWeight, FontWeight.w500);
+      final bounds = tester
+          .getRect(heading)
+          .expandToInclude(tester.getRect(name));
+      expect(bounds.center.dy, closeTo(tester.getCenter(avatar).dy, 0.5));
+      final cardBounds = tester.getRect(
+        find.descendant(of: top, matching: find.byType(Card)),
       );
+      expect(
+        tester.getTopLeft(avatar) - cardBounds.topLeft,
+        const Offset(24, 24),
+      );
+      expect(
+        tester.getTopLeft(heading).dx,
+        greaterThan(tester.getTopRight(avatar).dx),
+      );
+      expect(tester.widget<Text>(name).maxLines, 1);
+      expect(tester.widget<Text>(name).overflow, TextOverflow.ellipsis);
       expect(tester.widget<Text>(heading).style?.fontSize, 16);
       final earlier = find.descendant(
         of: top,
@@ -1087,6 +1109,19 @@ void main() {
         ),
         findsOneWidget,
       );
+
+      final normalHeight = tester.getSize(name).height;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.25;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(name).height, greaterThan(normalHeight));
+      expect(tester.widget<Text>(name).style?.fontSize, 26);
+      expect(
+        tester.renderObject<RenderParagraph>(name).didExceedMaxLines,
+        isFalse,
+      );
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
       await tester.drag(top, const Offset(-420, 0));
       await tester.pumpAndSettle();
       expect(
@@ -1944,7 +1979,10 @@ void main() {
         box.width,
         moreOrLessEquals(label.width + 32 + chevronSpace, epsilon: .01),
       );
-      expect(first, 440);
+      expect(
+        first,
+        360,
+      ); // Compact single-line mention header and even padding.
       await tester.pumpAndSettle();
       expect(tester.getSize(card).height, first);
       expect(tester.takeException(), isNull);
@@ -2194,11 +2232,13 @@ void main() {
     );
     final title = find.descendant(
       of: card,
-      matching: find.text('Honey mentioned you in'),
+      matching: find.text(' mentioned you in'),
     );
     final channel = find.descendant(of: card, matching: find.text('#mobile'));
+    expect(tester.widget<Text>(title).maxLines, 1);
+    expect(tester.widget<Text>(channel).maxLines, 1);
     expect(tester.widget<Text>(title).style?.fontSize, 16);
-    expect(tester.widget<Text>(title).style?.fontWeight, FontWeight.w600);
+    expect(tester.widget<Text>(title).style?.fontWeight, FontWeight.w500);
     expect(
       tester.widget<Text>(channel).style,
       tester.widget<Text>(title).style,
@@ -3896,7 +3936,7 @@ void main() {
     addTearDown(tester.view.reset);
     await _openHome(tester, includeDm: true, viewer: root, inbox: const []);
     final card = find.ancestor(
-      of: find.text('DM with Honey'),
+      of: find.text('DM with'),
       matching: find.byType(Card),
     );
     final bounds = tester.getRect(card);
@@ -3913,6 +3953,9 @@ void main() {
     addTearDown(tester.view.reset);
     await _openHome(
       tester,
+      // Keep enough cards to scroll 150 points in both orientations.
+      viewer: root,
+      includeDm: true,
       timeline: const [],
       page: Builder(
         builder: (context) {
