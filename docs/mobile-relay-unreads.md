@@ -329,6 +329,11 @@ This also protects mentions the phone had never loaded.
   on the phone. After a negative answer these actions stay out of the
   Activity queue except for the offline mute taps described above.
   The existing signed preferences still work.
+  If the relay confirms it lacks Activity support, a read or Mark Unread
+  made while the phone was checking stays local, so when sync returns an
+  older unsent Mark Unread can make a chat you read offline look unread
+  on another device, or an older unsent read can clear a chat you marked
+  unread offline.
   Dated follows keep their separate storage and reconciliation rules.
   When sync returns, finish any interrupted plan before replaying saved
   actions. An older queued read can clear a later Mark Unread on the relay.

@@ -250,6 +250,9 @@ void main() {
       final edits = container.read(activityMuteEditsProvider(key));
       edits.record('previous', false);
       await edits.flush();
+      container.read(buzzV1ActivityProvider.notifier)
+        ..recordMarks([ReadIntent.markUnread('manual')])
+        ..recordAutomaticMarks([ReadIntent.markThrough('automatic', 'a' * 64)]);
       container.read(channelMutesProvider.notifier).muteChannel('general');
       await edits.flush();
       holdDiscovery!.complete();
@@ -287,7 +290,7 @@ void main() {
   for (final absence in [false, 404, 410]) {
     for (final pending in [false, true]) {
       test(
-        'mute stays local on upgrade (absence $absence, pending $pending)',
+        'edits stay local on upgrade (absence $absence, pending $pending)',
         () async {
           advertised = absence is int
               ? Nip11StatusException(
@@ -299,6 +302,11 @@ void main() {
           final container = start();
           await pumpEventQueue();
           expect(discovered, isNotEmpty);
+          container.read(buzzV1ActivityProvider.notifier)
+            ..recordMarks([ReadIntent.markUnread('manual')])
+            ..recordAutomaticMarks([
+              ReadIntent.markThrough('automatic', 'a' * 64),
+            ]);
           container.read(channelMutesProvider.notifier).muteChannel('general');
           final key = activityStorageKey(
             _keys.public,
@@ -333,6 +341,11 @@ void main() {
       container.read(channelMutesProvider.notifier).muteChannel('general');
       final key = activityStorageKey(_keys.public, 'https://relay.example.org');
       final edits = container.read(activityMuteEditsProvider(key));
+      final manual = ReadIntent.markUnread('manual');
+      final automatic = ReadIntent.markThrough('automatic', 'b' * 64);
+      container.read(buzzV1ActivityProvider.notifier)
+        ..recordMarks([manual])
+        ..recordAutomaticMarks([automatic]);
       holdDiscovery!.complete();
       await pumpEventQueue();
       expect(await edits.savedBatch(), isEmpty);
@@ -340,10 +353,11 @@ void main() {
       advertised = true;
       container.invalidate(buzzV1ActivityProvider);
       await pumpEventQueue();
-      expect(
-        (await edits.savedBatch()).single.toWire(),
+      expect((await edits.savedBatch()).map((edit) => edit.toWire()), [
         const ReadIntent.setState('general', muted: true).toWire(),
-      );
+        manual.toWire(),
+        automatic.toWire(),
+      ]);
     },
   );
 
@@ -357,13 +371,13 @@ void main() {
     expect(discovered, isNotEmpty);
     final key = activityStorageKey(_keys.public, 'https://relay.example.org');
     final edits = container.read(activityMuteEditsProvider(key));
-    expect((await edits.savedBatch()).single.channelId, 'pending');
+    expect(await edits.savedBatch(), isEmpty);
     final notifier = container.read(buzzV1ActivityProvider.notifier);
     for (var i = 0; i < 200; i++) {
       notifier.recordMarks([ReadIntent.markThrough('channel$i', 'a' * 64)]);
     }
     await pumpEventQueue();
-    expect((await edits.savedBatch()).single.channelId, 'pending');
+    expect(await edits.savedBatch(), isEmpty);
     expect(relay.intents, isEmpty);
   });
 
@@ -1495,6 +1509,29 @@ void main() {
     expect(discovered, hasLength(1));
   });
 
+  test('a list retry before reconnect discovery releases Mark Unread', () {
+    fakeAsync((async) {
+      final container = start();
+      settled.set(true);
+      async.flushMicrotasks();
+      final notifier = container.read(buzzV1ActivityProvider.notifier);
+      relay.queued.add(http.Response('', 503));
+      notifier.syncActivity();
+      async.flushMicrotasks();
+      final requests = relay.requests.length;
+      reconnect();
+      async.flushMicrotasks();
+      final mark = ReadIntent.markUnread('general');
+      notifier.recordMarks([mark]);
+      async.elapse(const Duration(seconds: 2));
+      expect(relay.requests, hasLength(requests + 1));
+      expect(discovered, hasLength(1));
+      expect(relay.intents, isEmpty);
+      async.elapse(const Duration(seconds: 9));
+      expect(relay.intents, [mark.toWire()]);
+    });
+  });
+
   test('a request retried during reconnect covers the jittered read', () {
     fakeAsync((async) {
       relay.queued.add(http.Response('', 503));
@@ -1935,6 +1972,7 @@ void main() {
 
   test('discovery reads NIP-11 through the hosted relay client, which checks '
       'canSend as the request goes out', () async {
+    String? body;
     final seen = <http.BaseRequest>[];
     bool Function()? given;
     final container = ProviderContainer(
@@ -1952,15 +1990,16 @@ void main() {
           return MockClient((request) async {
             seen.add(request);
             return http.Response(
-              jsonEncode({
-                'buzz_v1': {'version': 2, 'base_path': '/buzz/v1'},
-                'supported_extensions': [
-                  'buzz-v1-carry-state',
-                  'buzz-v1-follow-sync',
-                  'buzz-v1-read-state-signal',
-                ],
-                'self': hex('2'),
-              }),
+              body ??
+                  jsonEncode({
+                    'buzz_v1': {'version': 2, 'base_path': '/buzz/v1'},
+                    'supported_extensions': [
+                      'buzz-v1-carry-state',
+                      'buzz-v1-follow-sync',
+                      'buzz-v1-read-state-signal',
+                    ],
+                    'self': hex('2'),
+                  }),
               200,
             );
           });
@@ -1983,6 +2022,18 @@ void main() {
     expect(given, same(sending));
     expect(seen.single.url, Uri.parse('https://relay.example.org/'));
     expect(seen.single.headers['Accept'], 'application/nostr+json');
+
+    final origin = Uri.parse('https://relay.example.org');
+    for (final invalid in ['null', '[]', 'false', '42', '"relay"']) {
+      body = invalid;
+      await expectLater(
+        discover(origin),
+        throwsFormatException,
+        reason: invalid,
+      );
+    }
+    body = '{}';
+    expect((await discover(origin)).activity, isFalse);
   });
 
   test('a relay that lacked buzz_v1 is asked again after it reconnects', () {

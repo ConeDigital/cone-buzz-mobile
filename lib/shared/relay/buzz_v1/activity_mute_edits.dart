@@ -48,6 +48,7 @@ class ActivityMuteEdits extends ChangeNotifier {
   ActivityMuteEdits(this._prefs, this._scope, this._directory);
   final SharedPreferences _prefs;
   final String _scope;
+  String get scope => _scope;
   final Future<Directory?> Function() _directory;
   Directory? _resolvedDirectory;
 
@@ -102,10 +103,12 @@ class ActivityMuteEdits extends ChangeNotifier {
     _enqueue(append: const [], support: supported);
   }
 
-  void recordAutomaticMarks(List<ReadIntent> marks) => _marks(marks, true);
-  void recordMarks(List<ReadIntent> marks) => _marks(marks, false);
+  void recordAutomaticMarks(List<ReadIntent> marks, {bool pending = false}) =>
+      _marks(marks, true, pending);
+  void recordMarks(List<ReadIntent> marks, {bool pending = false}) =>
+      _marks(marks, false, pending);
 
-  void _marks(List<ReadIntent> marks, bool automatic) {
+  void _marks(List<ReadIntent> marks, bool automatic, bool pending) {
     if (marks.isEmpty) return;
     for (final mark in marks) {
       if (mark.type == ReadIntentType.carryState ||
@@ -147,7 +150,11 @@ class ActivityMuteEdits extends ChangeNotifier {
       }
       marks = kept;
     }
-    _enqueue(append: List.of(marks), automatic: automatic);
+    _enqueue(
+      append: List.of(marks),
+      automatic: automatic,
+      pendingMute: pending,
+    );
   }
 
   void _enqueue({
@@ -260,7 +267,8 @@ class ActivityMuteEdits extends ChangeNotifier {
 
   List<ReadIntent>? _submitted;
   Future<List<ReadIntent>> savedBatch() async {
-    if (!await flush()) return const [];
+    // An empty batch means nothing is ready, never a failed save.
+    if (!await flush()) throw StateError('Activity queue could not be saved');
     final batch = <ReadIntent>[];
     final channels = <String>{};
     final exclusive = <String>{};

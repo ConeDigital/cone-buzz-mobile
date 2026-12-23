@@ -72,7 +72,7 @@ final buzzV1DiscoveryProvider = Provider<BuzzV1Discovery>(
         followRedirects: false,
       )).document;
       return (
-        activity: buzzV1Advertised(info),
+        activity: discoverBuzzV1(info),
         carryState: carryStateAdvertised(info),
         followSync: followSyncAdvertised(info),
         signalAuthor: buzzV1SignalAuthor(info),
@@ -205,11 +205,11 @@ class BuzzV1ActivityNotifier extends Notifier<ActivityState?> {
           ref.read(relaySessionProvider).status == SessionStatus.connected);
 
   void recordMarks(List<ReadIntent> marks) {
-    if (_acceptingReads) _edits?.recordMarks(marks);
+    if (_acceptingReads) _binding!.mark(ref, _edits!, marks, automatic: false);
   }
 
   void recordAutomaticMarks(List<ReadIntent> marks) {
-    if (_acceptingReads) _edits?.recordAutomaticMarks(marks);
+    if (_acceptingReads) _binding!.mark(ref, _edits!, marks, automatic: true);
   }
 
   Future<void> flushMarks() async {
