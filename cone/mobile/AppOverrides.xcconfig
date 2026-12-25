@@ -1,0 +1,7 @@
+// Apply to ios/Flutter/AppOverrides.xcconfig in a clean checkout.
+// Upstream derives the .NotificationService, .ShareExtension and .Widgets
+// bundle IDs from the app ID. No credentials belong in this file.
+BUNDLE_IDENTIFIER = digital.cone.mobile
+APP_DISPLAY_NAME = Cone
+BUZZ_DEVELOPMENT_TEAM = 4M8BGHNU5W
+CODE_SIGN_STYLE = Automatic

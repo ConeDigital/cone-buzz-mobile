@@ -1,0 +1,16 @@
+# path<TAB>sha256<TAB>reason — an upstream picture deliberately left as it is, pinned to its content at cone/mobile/UPSTREAM: a change upstream fails the check until someone looks at it again.
+assets/images/shell-gradient.png	618ce821eaea22dd30bddb0c2a933284f0a49f6b4f0cefff5ae0b51e2b3ea651	the welcome screen's soft blue-to-yellow background: no mark and no lettering
+ios/Runner/Assets.xcassets/ShortcutAgent.imageset/agent.svg	07920442128a000f01ad8f62c0c8cd49c2c7bf2b3664e7694578a75b784aa844	the home-screen quick action's generic robot outline (Tabler-style), no Block or Buzz mark
+assets/images/inbox-meditation-still.webp	0c11b7c2d51c2b6312adb6ce755957a6920f7b9588d28fcc8892716967a71977	Inbox character in the empty state
+assets/images/inbox-meditation.webp	5411b19156423f268c4bef0488d182e1b018822b5f73bd6bed3ea3e69f257722	Inbox character in the empty state
+assets/images/profile-world.svg	3a2cfade612a9caaf456f210c6d9472a88fa1489dd3a023c33f52d772ac350ac	Profile map of the world
+assets/images/tabler-message-circle-spark.svg	68fd675676bfe6dc700c7807671922fb83468699a07fc9ab0fc2ebc330024df6	Interface symbol without a brand mark
+assets/images/tabler-player-pause-filled.svg	bb1386fd0e04b18f46d0399610b234cf7bca059638a3d3bd3f022ad54a48ac6b	Interface symbol without a brand mark
+assets/images/tabler-player-play-filled.svg	2ba08da4e3f0d78b6a957e355c948bf8d5cd4241286aa8bb48a54d97e767929b	Interface symbol without a brand mark
+assets/images/tabler-rewind-backward-10.svg	d28e7cd24c0288f379d7864352a1716911a9f8e13a4a3ad3f4ffabb8ce9bad67	Interface symbol without a brand mark
+assets/images/tabler-rewind-forward-10.svg	c5f6ff7effe723fcd04beecc0178ff6f115737ca927907929a00114f33c5f625	Interface symbol without a brand mark
+ios/Runner/Assets.xcassets/tabler-bell-filled.imageset/icon.svg	ec37b8be3d9e5b2a65bf3ac1e92bc346d1d32e467b95242b2a0598f9f74e2336	Interface symbol without a brand mark
+ios/Runner/Assets.xcassets/tabler-home-filled.imageset/icon.svg	23e18ff2cba0e47f2d319b7f9513a43309fd0f00e0a17b927de5fd2242343496	Interface symbol without a brand mark
+ios/Runner/Assets.xcassets/tabler-inbox-filled.imageset/icon.svg	a7ca7da27198944fb36b5f3f0f89ffb15289ff6682b78b96c695a7d11c92ba09	Interface symbol without a brand mark
+ios/Runner/Assets.xcassets/tabler-message-circle-filled.imageset/icon.svg	a2b247ee0a447f6511d24ede32827b329479595dcc437a95bec4558eedbc5cd5	Interface symbol without a brand mark
+ios/Runner/Assets.xcassets/thread-spool.imageset/icon.svg	58dd29d7d403f9a4b378659f93b6ca2b8a6cd3911ad57db55f0fa200c215fa63	Interface symbol without a brand mark
