@@ -1,0 +1,22 @@
+# path<TAB>sha256 — files/<path> replaces the upstream file whose content at cone/mobile/UPSTREAM hashes so. An update that moves a hash shows the upstream diff in its PR, carries it into Cone's copy (or regenerates it with make-assets.py) or says why not, then updates the hash.
+assets/images/buzz-icon.png	a0992ee032baaea20db21ffea9990eaa433b49064f0015ce882813297d792879
+assets/images/buzz-wordmark.png	d54e22d3f71b2bdf621b852c453fef0c5e173767f7f6dbc036cbb6091bdeb728
+assets/images/welcome-bee.svg	6ca93d02a65c38f5cb15aaeefab7ff5c29e05342b3219dba27b20aad15e4a5dc
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png	523c4f1085cc0697c928a4ec5ee66d772a1fc25407161189bb6b65377c9a4f75
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@1x.png	9af828863cc73051466ee1ef485d9a9d50ef18609ac729d571235aba9eb58bfd
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png	707c0b1d8077b7a53e332ec4b8ceaf312e1fc2b9dc662c8192e010165d398720
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@3x.png	3a920fff1a3f8ecbb5bf8e12e73aa1f2ab40e16df3c5561e3418b27986281c31
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@1x.png	8a2d3e75f862df48a708ce025b47b1e83410ba0925e6d5d8f2cd8f74bc38a501
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@2x.png	55aaae2b3bc71708accae62a17ed46ed46818b041dc8014fe07b75629a295ff1
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@3x.png	dc1dd37e8784bd0834537ac5d024bd2d672dd94139d7bdece3bb6edf81a59b3b
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@1x.png	707c0b1d8077b7a53e332ec4b8ceaf312e1fc2b9dc662c8192e010165d398720
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@2x.png	767b8fedae7fb701c299e9de2e9397c94cc54586d37c8ee3a51b55aab8c8a52d
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@3x.png	ed06b45d02bfb94d6743a2e50a3c44ba60d41055a9acf2860ce656825c0eae83
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@2x.png	ed06b45d02bfb94d6743a2e50a3c44ba60d41055a9acf2860ce656825c0eae83
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png	2400b2020f63cc3218b23198702f71ccabdd4c1300e5be16deb1c74a85c42a37
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@1x.png	d6686795870e50022e5449dde3c8e8a5807e216b3e47cf7101f013e2d2695e28
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@2x.png	6fdd5c6cd9fee1fbd1f6e305865326f5cd104f29dd22653f3e334bf97dad7f9b
+ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-83.5x83.5@2x.png	73f1e4d4cdb71361e2adef94baf678ac7414efafca06986ff4303706edb0e119
+ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png	65c82b0032d807cb01f830417bd4a3bfaec51abc0001c39b758e1ed9f5f2ce48
+ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png	03eaf2067f5d29c446a84e7767ae35770e9cd7910c2b76531c58c03eae117d90
+ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png	35a9ca1c8458b07c6b28c04d32374f47e68e015dc2e43749fa200de8136e1578

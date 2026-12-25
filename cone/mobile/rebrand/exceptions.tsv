@@ -1,0 +1,22 @@
+# path<TAB>text<TAB>reason — a residue-scan hit on a line containing text in that file is not a finding. Each one has a reason.
+lib/features/channels/channel_detail_page/huddle_call_participants.dart	ValueKey('huddle-loading-bee')	a widget key (tests find the widget by it), never shown
+lib/features/pairing/pairing_page/website_bee_swarm.dart	Key('welcome-bee-flight-area')	a widget key, never shown
+lib/features/pairing/pairing_page/website_bee_swarm.dart	ValueKey('welcome-bee-$index')	a widget key, never shown
+lib/features/pairing/pairing_page/website_bee_swarm.dart	'assets/images/welcome-bee.svg'	the asset path; the file is Cone's mark after replacements.tsv
+lib/features/pairing/pairing_page/website_welcome_background.dart	Key('scanner-bees-	widget keys, never shown
+lib/shared/widgets/bee_refresh_indicator.dart	ValueKey('bee-refresh-	widget keys, never shown
+lib/shared/widgets/bee_refresh_indicator.dart	'bee-refresh-eyes-emoji	widget keys, never shown
+lib/shared/agents/agent_avatar_catalog.dart	name: 'Buzzies 	Block's avatar pack "Buzzies" (artwork served from Block's CDN): its VoiceOver names
+lib/shared/agents/agent_avatar_catalog.dart	buzzies('Buzzies')	the pack's label in Create agent, matched against the names above
+lib/features/agents/agent_avatar_choices.dart	text: 'Buzzies'	only measures a label's height (a TextPainter, never painted)
+ios/Runner/HuddleAudioEngine.swift	label: "xyz.block.buzz.huddle.ios-media"	a dispatch queue's label, seen only in a debugger
+ios/Runner/PushSnapshotBridge.swift	label: "xyz.block.buzz.push-snapshot"	a dispatch queue's label, seen only in a debugger
+ios/Runner/VoiceNotePackager.swift	label: "xyz.block.buzz.voice-note-	dispatch queues' labels, seen only in a debugger
+ios/Runner/QuickSend.swift	Logger(subsystem: "xyz.block.buzz"	the unified log's subsystem, seen only in Console
+ios/BuzzControls/BuzzControls.swift	"xyz.block.buzz.widget.new-chat"	WidgetKit kind used for system lookup
+ios/BuzzControls/BuzzControls.swift	"xyz.block.buzz.widget.message-bestie"	WidgetKit kind used for system lookup
+ios/BuzzControls/BuzzControls.swift	"xyz.block.buzz.control.new-chat"	WidgetKit kind used for system lookup
+ios/BuzzControls/BuzzControls.swift	"xyz.block.buzz.control.message-bestie"	WidgetKit kind used for system lookup
+ios/BuzzPushKit/Sources/BuzzPushKit/BuzzVerifiedNameStore.swift	"xyz.block.buzz.verified-name-reader"	Dispatch queue label for diagnostics
+ios/BuzzPushKit/Sources/BuzzPushKit/BuzzVerifiedNameWriter.swift	"xyz.block.buzz.verified-name-writer"	Dispatch queue label for diagnostics
+ios/Runner/MediaSanitizer.swift	"xyz.block.buzz.image-conversion"	Dispatch queue label for diagnostics
